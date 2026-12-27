@@ -49,6 +49,9 @@ include = ["app*"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "-q --tb=short"
+markers = [
+    "integration: tests requiring a live PostgreSQL database",
+]
 
 [tool.ruff]
 line-length = 100

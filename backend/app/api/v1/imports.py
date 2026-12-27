@@ -4,9 +4,16 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from arq import create_pool
-from arq.connections import RedisSettings
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +25,7 @@ from app.domain.normalization.fingerprint import compute_file_sha256
 from app.models.entities import EntrySide, ImportBatch, ImportStatus, SourceAccount, UserRole
 from app.schemas.ledger import ImportBatchOut
 from app.services.spreadsheets.importer import inspect_spreadsheet
+from app.services.task_dispatch import enqueue_import_job
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
@@ -96,6 +104,7 @@ async def preview_import(
 
 @router.post("", response_model=ImportBatchOut, status_code=status.HTTP_202_ACCEPTED)
 async def create_import(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     entry_side: EntrySide = Form(...),
     column_mapping_json: str = Form(...),
@@ -143,22 +152,16 @@ async def create_import(
     await db.commit()
     await db.refresh(batch)
 
-    # Enqueue background ARQ task.
-    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-    try:
-        job = await redis.enqueue_job(
-            "process_import_batch",
-            str(batch.id),
-            str(saved_path),
-            day_first,
-            sheet_name,
-            header_row_index,
-        )
-        batch.arq_job_id = job.job_id if job else None
-        await db.commit()
-        await db.refresh(batch)
-    finally:
-        await redis.aclose()
+    batch.arq_job_id = await enqueue_import_job(
+        background_tasks,
+        batch_id=str(batch.id),
+        file_path=str(saved_path),
+        day_first=day_first,
+        sheet_name=sheet_name,
+        header_row_index=header_row_index,
+    )
+    await db.commit()
+    await db.refresh(batch)
 
     return ImportBatchOut.model_validate(batch)
 

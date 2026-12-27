@@ -1,14 +1,11 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from arq import create_pool
-from arq.connections import RedisSettings
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import AuthContext, get_current_user, require_roles
 from app.models.entities import (
@@ -31,6 +28,7 @@ from app.schemas.ledger import (
     RunReconRequest,
 )
 from app.services.audit import record_audit
+from app.services.task_dispatch import enqueue_recon_job
 
 router = APIRouter(prefix="/reconciliation", tags=["reconciliation"])
 
@@ -38,6 +36,7 @@ router = APIRouter(prefix="/reconciliation", tags=["reconciliation"])
 @router.post("/runs", response_model=ReconRunOut, status_code=status.HTTP_202_ACCEPTED)
 async def trigger_recon_run(
     body: RunReconRequest,
+    background_tasks: BackgroundTasks,
     ctx: AuthContext = Depends(require_roles(UserRole.OWNER, UserRole.ANALYST)),
     db: AsyncSession = Depends(get_db),
 ) -> ReconRunOut:
@@ -64,15 +63,9 @@ async def trigger_recon_run(
     await db.commit()
     await db.refresh(run)
 
-    settings = get_settings()
-    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-    try:
-        job = await redis.enqueue_job("run_reconciliation_job", str(run.id))
-        run.arq_job_id = job.job_id if job else None
-        await db.commit()
-        await db.refresh(run)
-    finally:
-        await redis.aclose()
+    run.arq_job_id = await enqueue_recon_job(background_tasks, run_id=str(run.id))
+    await db.commit()
+    await db.refresh(run)
 
     return ReconRunOut.model_validate(run)
 

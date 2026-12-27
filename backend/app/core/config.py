@@ -1,8 +1,39 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_postgres_url(raw_url: str, *, driver: str) -> str:
+    """Normalize standard postgres:// / postgresql:// URLs (e.g., Neon, Render) for SQLAlchemy.
+
+    - For `asyncpg`, maps `sslmode=require` -> `ssl=require` and strips unsupported `channel_binding`.
+    - For `psycopg`, ensures `postgresql+psycopg://` scheme.
+    """
+    parts = urlsplit(raw_url.strip())
+    scheme = parts.scheme.lower()
+    if scheme in {"postgres", "postgresql", "postgresql+asyncpg", "postgresql+psycopg"}:
+        target_scheme = f"postgresql+{driver}"
+    else:
+        return raw_url
+
+    query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    if driver == "asyncpg":
+        new_pairs: list[tuple[str, str]] = []
+        for k, v in query_pairs:
+            if k == "channel_binding":
+                continue
+            if k == "sslmode":
+                new_pairs.append(("ssl", v))
+            else:
+                new_pairs.append((k, v))
+        query = urlencode(new_pairs)
+    else:
+        query = parts.query
+
+    return urlunsplit((target_scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
 class Settings(BaseSettings):
@@ -20,10 +51,11 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql+asyncpg://cuadre:cuadre_dev_password@localhost:5432/cuadre"
-    database_url_sync: str = "postgresql+psycopg://cuadre:cuadre_dev_password@localhost:5432/cuadre"
+    database_url_sync: str = ""
 
-    # Redis & ARQ
+    # Redis & ARQ (set INLINE_WORKER_FALLBACK=true only on single-container $0 hosts without a worker)
     redis_url: str = "redis://localhost:6379/0"
+    inline_worker_fallback: bool = False
 
     # Security
     jwt_secret_key: str = "dev-only-change-me-use-openssl-rand-hex-32"
@@ -48,6 +80,13 @@ class Settings(BaseSettings):
     # Optional Gemini PDF invoice extractor (M6)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+
+    @model_validator(mode="after")
+    def _normalize_db_urls(self) -> "Settings":
+        raw_sync = self.database_url_sync.strip() or self.database_url
+        self.database_url = normalize_postgres_url(self.database_url, driver="asyncpg")
+        self.database_url_sync = normalize_postgres_url(raw_sync, driver="psycopg")
+        return self
 
     @property
     def cors_origins(self) -> list[str]:

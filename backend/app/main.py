@@ -59,14 +59,17 @@ async def ready() -> dict[str, object]:
     finally:
         await engine.dispose()
 
-    redis = Redis.from_url(settings.redis_url)
-    try:
-        await redis.ping()
-        checks["redis"] = "ok"
-    except Exception as exc:  # noqa: BLE001
-        checks["redis"] = f"error: {exc.__class__.__name__}"
-        overall = "degraded"
-    finally:
-        await redis.aclose()
+    if settings.inline_worker_fallback:
+        checks["redis"] = "inline-mode"
+    else:
+        redis = Redis.from_url(settings.redis_url)
+        try:
+            await redis.ping()
+            checks["redis"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            checks["redis"] = f"error: {exc.__class__.__name__}"
+            overall = "degraded"
+        finally:
+            await redis.aclose()
 
     return {"status": overall, "checks": checks}
