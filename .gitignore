@@ -24,6 +24,7 @@ frontend/dist/
 frontend/.vite/
 frontend/playwright-report/
 frontend/test-results/
+*.tsbuildinfo
 
 # Local uploads, exports & scratch data
 storage/
