@@ -2,7 +2,7 @@
 
 Multi-source **payment, bank statement, and invoice reconciliation platform** built with FastAPI, PostgreSQL 16, Redis/ARQ, OpenPyXL, and React + TypeScript.
 
-![CI](https://github.com/YOUR_USERNAME/cuadre/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/ACL-BLVR/cuadre/actions/workflows/ci.yml/badge.svg)
 
 ![Cuadre Overview Dashboard](docs/overview.png)
 
