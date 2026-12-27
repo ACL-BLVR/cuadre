@@ -83,6 +83,9 @@ Open:
 .\scripts\dev.ps1 lint
 ```
 
+### Deploying for $0 (Neon + Render + Vercel)
+See **[DEPLOY.md](DEPLOY.md)** for the full step-by-step cloud blueprint (`render.yaml`, `frontend/vercel.json`, automatic Neon Postgres URL normalization, and `INLINE_WORKER_FALLBACK=true` for free single-container hosting).
+
 ---
 
 ## What's Inside the Close Pack (`.xlsx`)

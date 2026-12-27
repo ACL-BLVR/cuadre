@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: cuadre-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: ohio
+    healthCheckPath: /health
+    dockerCommand: sh /app/start.sh
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: DATABASE_URL
+        sync: false # Paste Neon Postgres URL (postgresql://...?sslmode=require)
+      - key: INLINE_WORKER_FALLBACK
+        value: "true" # Runs async jobs in-process on Render Free Tier (no paid worker needed)
+      - key: REDIS_URL
+        value: ""
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: ALLOWED_ORIGINS
+        sync: false # e.g. https://cuadre.vercel.app
+      - key: FX_API_BASE_URL
+        value: https://api.frankfurter.dev/v1
+      - key: DEMO_WORKSPACE_ENABLED
+        value: "true"
+      - key: DEMO_USER_EMAIL
+        value: demo@cuadre.app
+      - key: DEMO_USER_PASSWORD
+        value: DemoAnalyst2026!
+      - key: GEMINI_API_KEY
+        sync: false # Optional — leave blank to keep PDF extraction cleanly disabled
