@@ -1,0 +1,92 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cuadre-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cuadre}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cuadre_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cuadre}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cuadre} -d ${POSTGRES_DB:-cuadre}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cuadre-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cuadre-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cuadre}:${POSTGRES_PASSWORD:-cuadre_dev_password}@postgres:5432/${POSTGRES_DB:-cuadre}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-cuadre}:${POSTGRES_PASSWORD:-cuadre_dev_password}@postgres:5432/${POSTGRES_DB:-cuadre}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /app/storage
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - cuadre_storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cuadre-worker
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cuadre}:${POSTGRES_PASSWORD:-cuadre_dev_password}@postgres:5432/${POSTGRES_DB:-cuadre}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-cuadre}:${POSTGRES_PASSWORD:-cuadre_dev_password}@postgres:5432/${POSTGRES_DB:-cuadre}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_DIR: /app/storage
+    command: ["arq", "app.workers.worker.WorkerSettings"]
+    volumes:
+      - ./backend:/app
+      - cuadre_storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cuadre-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:
+  cuadre_storage:
